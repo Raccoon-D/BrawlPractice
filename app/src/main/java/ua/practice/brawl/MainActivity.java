@@ -12,6 +12,7 @@ import android.widget.*;
 
 public class MainActivity extends Activity {
     private static final int CAPTURE=12;
+    private UpdateManager updater;
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private android.graphics.drawable.GradientDrawable shape(int fill,int border){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(12));d.setStroke(dp(1),border);return d;}
     private Button action(LinearLayout parent,String title,boolean primary){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextColor(0xfff0eaff);b.setTextSize(13);b.setBackground(shape(primary?0xff6743a5:0xff252131,primary?0xff9b77e5:0xff433951));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(42));lp.topMargin=dp(6);parent.addView(b,lp);return b;}
@@ -36,10 +37,12 @@ public class MainActivity extends Activity {
         text(right,"ОНОВЛЕННЯ",12,0xffc5adff);
         TextView updateStatus=text(right,"Версія додатка",12,0xffc5adff);try{updateStatus.setText("Версія "+getPackageManager().getPackageInfo(getPackageName(),0).versionName);}catch(Exception ignored){}
         Button update=action(right,"Оновити",true);
-        UpdateManager updater=new UpdateManager(this,updateStatus,update);update.setOnClickListener(v->updater.check());
+        updater=new UpdateManager(this,updateStatus,update);update.setOnClickListener(v->updater.check());
         action(right,"Доступ до оновлень",false).setOnClickListener(v->updater.credentials());
         action(right,"Встановити завантажене",false).setOnClickListener(v->updater.install(new java.io.File(getCacheDir(),"update.apk")));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
     }
+    @Override protected void onStart(){super.onStart();if(updater!=null)updater.onForeground();}
+    @Override protected void onStop(){if(updater!=null)updater.onBackground();super.onStop();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==CAPTURE&&result==RESULT_OK&&data!=null){Intent i=new Intent(this,PracticeService.class);i.putExtra("result",result);i.putExtra("data",data);startForegroundService(i);moveTaskToBack(true);}}
 }

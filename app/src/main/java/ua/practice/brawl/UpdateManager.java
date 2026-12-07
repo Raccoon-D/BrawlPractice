@@ -58,10 +58,10 @@ final class UpdateManager {
     private void check(boolean automatic){
         if(busy||updateDialog!=null)return;busy=true;button.setEnabled(false);if(!automatic)status.setText("Перевірка версії…");
         new Thread(()->{try{
-            String t=token();if(t.isEmpty()){if(!automatic)say("Додай токен лише для читання у розділі «Доступ до оновлень».");return;}try{read("https://api.github.com/repos/Raccoon-D/BrawlPractice",t);}catch(Exception e){if(!automatic)say("Не вдалося підтвердити доступ до приватного репозиторію. Перевір токен і його права.");return;}PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
-            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){if(!automatic)say("Доступ є, але опублікованого релізу поки немає.");return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
+            String t=token();if(t.isEmpty()){say("Для приватних оновлень потрібен доступ лише для читання.");return;}try{read("https://api.github.com/repos/Raccoon-D/BrawlPractice",t);}catch(Exception e){say("Не вдалося перевірити доступ. Перевір мережу і права токена.");return;}PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
+            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){say("Доступ є. Очікується підписаний реліз.");return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
             for(int i=0;i<assets.length();i++){JSONObject x=assets.getJSONObject(i);String n=x.optString("name");if(!n.matches("BrawlPractice-[0-9]+\\.apk"))continue;long v=Long.parseLong(n.substring(14,n.length()-4));if(v>newest){chosen=x;newest=v;}}
-            if(chosen==null){if(!automatic)say("Новішої версії немає");return;}
+            if(chosen==null){say("Встановлена актуальна версія: "+current.versionName);return;}
             final JSONObject asset=chosen;final long code=newest;String tag=release.optString("tag_name","нова версія");
             ui(()->{
                 if(!foreground||updateDialog!=null)return;
@@ -90,7 +90,7 @@ final class UpdateManager {
         HttpURLConnection c=connect(url,token,"application/vnd.github+json");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>2000000)throw new IOException("Завелика відповідь");}return out.toString("UTF-8");}finally{c.disconnect();}
     }
     private void download(JSONObject asset,String token,long version){
-        if(busy)return;busy=true;button.setEnabled(false);File f=new File(a.getCacheDir(),"update.apk");
+        if(busy)return;busy=true;button.setEnabled(false);File f=new File(a.getCacheDir(),"update.apk.part");File ready=new File(a.getCacheDir(),"update.apk");
         new Thread(()->{try{
             long size=asset.optLong("size",-1),id=asset.optLong("id",-1);if(size<=0||size>LIMIT||id<=0)throw new IOException("Некоректний розмір APK");
             String url="https://api.github.com/repos/Raccoon-D/BrawlPractice/releases/assets/"+id;
@@ -99,10 +99,12 @@ final class UpdateManager {
             if(total!=size)throw new IOException("Неповне завантаження");String digest=asset.optString("digest","");if(digest.startsWith("sha256:")){StringBuilder hex=new StringBuilder();for(byte x:sha.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",x&255));if(!digest.substring(7).equalsIgnoreCase(hex.toString()))throw new IOException("Контрольна сума не збігається");}
             PackageManager pm=a.getPackageManager();PackageInfo local=pm.getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES), apk=pm.getPackageArchiveInfo(f.getAbsolutePath(),PackageManager.GET_SIGNATURES);
             if(apk==null||!a.getPackageName().equals(apk.packageName)||version(apk)!=version||version(apk)<=version(local)||local.signatures==null||apk.signatures==null||!Arrays.equals(local.signatures,apk.signatures))throw new IOException("APK має інший підпис, пакет або версію");
-            say("Оновлення завантажено");ui(()->install(f));
+            if(!f.renameTo(ready))throw new IOException("Не вдалося зберегти перевірений APK");
+            say("Оновлення завантажено");ui(()->{if(foreground)install(ready);});
         }catch(Exception e){f.delete();say(error(e));}finally{ui(()->{busy=false;button.setEnabled(true);});}},"update-download").start();
     }
     void install(File f){
+        if(!f.isFile()||f.length()==0){say("Спочатку завантаж нову версію.");return;}
         if(!a.getPackageManager().canRequestPackageInstalls()){
             new AlertDialog.Builder(a).setTitle("Підтвердження Android").setMessage("Для встановлення власного APK Android потребує дозволу. Після підтвердження повернися та натисни «Встановити завантажене». Не вимикай Play Protect.").setPositiveButton("Налаштування",(d,w)->a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())))).setNegativeButton("Скасувати",null).show();return;
         }

@@ -52,7 +52,7 @@ public class PracticeService extends Service {
             if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFY,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);else startForeground(NOTIFY,n);
             wm=getSystemService(WindowManager.class);
             DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);sw=dm.widthPixels;sh=dm.heightPixels;
-            if(sw<=sh)throw new IllegalStateException("Потрібна горизонтальна орієнтація");
+            if(sw<=0||sh<=0)throw new IllegalStateException("Не вдалося визначити розмір екрана");
             cw=Math.min(sw,640);ch=Math.round(sh*(cw/(float)sw));pixels=new int[cw*ch];
             worker=new HandlerThread("frame-analysis");worker.start();Handler background=new Handler(worker.getLooper());
             projection=getSystemService(MediaProjectionManager.class).getMediaProjection(intent.getIntExtra("result",0),intent.getParcelableExtra("data"));
@@ -63,7 +63,7 @@ public class PracticeService extends Service {
             display=projection.createVirtualDisplay("PracticeCapture",cw,ch,dm.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,background);
             reader.setOnImageAvailableListener(r->process(r),background);
             makeOverlay();
-        }catch(Exception e){Toast.makeText(this,"Не вдалося запустити: "+e.getMessage(),Toast.LENGTH_LONG).show();stopSelf();}
+        }catch(Exception e){android.util.Log.e("PracticeCapture","Service startup failed",e);Toast.makeText(this,"Не вдалося запустити: "+e.getClass().getSimpleName()+" — "+e.getMessage(),Toast.LENGTH_LONG).show();stopSelf();}
         return START_NOT_STICKY;
     }
     private android.content.res.ColorStateList tint(int active,int inactive){return new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{active,inactive});}
@@ -132,6 +132,14 @@ public class PracticeService extends Service {
         @Override protected void onDraw(Canvas c){super.onDraw(c);Snapshot s=snapshot;if(s==null)return;float sx=getWidth()/(float)cw,sy=getHeight()/(float)ch;paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));
             if(outlines)for(Detector.Mark m:s.marks()){if(m.team()==3)continue;paint.setColor(m.team()==1?0xffff9ca9:0xffb4d8ff);float x=m.x()*sx,y=m.y()*sy,r=Math.max(dp(10),m.width()*sx*.55f);c.drawRoundRect(x-r,y-r,x+r,y+r,r*.45f,r*.45f,paint);}
             if(prediction&&s.aim()!=null){float x=s.aim().x()*sx,y=s.aim().y()*sy;if(x>=0&&y>=0&&x<getWidth()&&y<getHeight()){paint.setColor(0xffd0ff9c);float r=dp(9);c.drawCircle(x,y,r,paint);c.drawLine(x-r*1.5f,y,x-r*.5f,y,paint);c.drawLine(x+r*.5f,y,x+r*1.5f,y,paint);c.drawLine(x,y-r*1.5f,x,y-r*.5f,paint);c.drawLine(x,y+r*.5f,x,y+r*1.5f,paint);}}
+        }
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);
+        if(!running||wm==null)return;
+        DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);
+        if(dm.widthPixels!=sw||dm.heightPixels!=sh){
+            Toast.makeText(this,"Орієнтація змінилася. Сесію захоплення завершено.",Toast.LENGTH_LONG).show();stopSelf();
         }
     }
     @Override public void onDestroy(){running=false;if(reader!=null)reader.setOnImageAvailableListener(null,null);if(display!=null)display.release();if(worker!=null){worker.quitSafely();try{worker.join(350);}catch(InterruptedException e){Thread.currentThread().interrupt();}}if(reader!=null)reader.close();if(projection!=null)projection.stop();if(wm!=null){try{if(guide!=null)wm.removeView(guide);}catch(Exception ignored){}try{if(panel!=null)wm.removeView(panel);}catch(Exception ignored){}}guide=null;panel=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}

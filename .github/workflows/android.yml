@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish signed APK to Releases (requires signing secrets)
+        description: Publish signed APK to Releases (requires BRAWL_SIGNING secret)
         type: boolean
         default: false
 permissions:
@@ -36,6 +36,7 @@ jobs:
       - name: Signed release
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
         env:
+          BRAWL_SIGNING: ${{ secrets.BRAWL_SIGNING }}
           SIGNING_STORE_B64: ${{ secrets.SIGNING_STORE_B64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -43,8 +44,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ -n "$BRAWL_SIGNING" ]; then
+            if [[ ! "$BRAWL_SIGNING" =~ ^[0-9a-f]{64}:[A-Za-z0-9+/=]+$ ]]; then
+              echo "::error::Invalid BRAWL_SIGNING format"
+              exit 1
+            fi
+            export SIGNING_STORE_PASSWORD="${BRAWL_SIGNING%%:*}"
+            export SIGNING_STORE_B64="${BRAWL_SIGNING#*:}"
+            export SIGNING_KEY_ALIAS=brawl
+            export SIGNING_KEY_PASSWORD="$SIGNING_STORE_PASSWORD"
+            echo "::add-mask::$SIGNING_STORE_PASSWORD"
+            echo "::add-mask::$SIGNING_STORE_B64"
+            unset BRAWL_SIGNING
+          fi
           if [ -z "$SIGNING_STORE_B64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
-            echo "::warning::Release skipped: persistent signing secrets not configured"
+            echo "::warning::Release skipped: BRAWL_SIGNING or legacy signing secrets not configured"
             exit 0
           fi
           export SIGNING_STORE_FILE="$RUNNER_TEMP/brawl-release.jks"

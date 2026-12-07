@@ -53,8 +53,8 @@ final class UpdateManager {
     void check(){
         if(busy)return;busy=true;button.setEnabled(false);status.setText("Перевірка версії…");
         new Thread(()->{try{
-            String t=token();PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
-            long installed=version(current);JSONObject release=new JSONObject(read(API,t));JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
+            String t=token();if(t.isEmpty()){say("Додай токен лише для читання у розділі «Доступ до оновлень».");return;}try{read("https://api.github.com/repos/Raccoon-D/BrawlPractice",t);}catch(Exception e){say("Не вдалося підтвердити доступ до приватного репозиторію. Перевір токен і його права.");return;}PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
+            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){say("Доступ є, але опублікованого релізу поки немає.");return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
             for(int i=0;i<assets.length();i++){JSONObject x=assets.getJSONObject(i);String n=x.optString("name");if(!n.matches("BrawlPractice-[0-9]+\\.apk"))continue;long v=Long.parseLong(n.substring(14,n.length()-4));if(v>newest){chosen=x;newest=v;}}
             if(chosen==null){say("Новішої версії немає");return;}
             final JSONObject asset=chosen;final long code=newest;String tag=release.optString("tag_name","нова версія");

@@ -21,7 +21,11 @@ public class PracticeService extends Service {
     private WindowManager wm;
     private GuideView guide;
     private LinearLayout panel;
-    private TextView status;
+    private TextView status, telemetry;
+    private long statsStart;
+    private int capturedFrames, analyzedFrames;
+    private volatile int captureFps, analysisFps;
+    private volatile boolean noisyFrame;
     private MediaProjection projection;
     private ImageReader reader;
     private VirtualDisplay display;
@@ -62,6 +66,7 @@ public class PracticeService extends Service {
         }catch(Exception e){Toast.makeText(this,"Не вдалося запустити: "+e.getMessage(),Toast.LENGTH_LONG).show();stopSelf();}
         return START_NOT_STICKY;
     }
+    private android.content.res.ColorStateList tint(int active,int inactive){return new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{active,inactive});}
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private GradientDrawable bg(int color,int stroke){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(14));b.setStroke(dp(1),stroke);return b;}
     private TextView label(String s,int color,float size){TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(size);return t;}
@@ -70,29 +75,40 @@ public class PracticeService extends Service {
         guide=new GuideView();WindowManager.LayoutParams g=params(-1,-1,WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);g.alpha=.68f;
         if(Build.VERSION.SDK_INT>=28)g.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         wm.addView(guide,g);
-        panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(10),dp(8),dp(10),dp(8));panel.setBackground(bg(0xf01b1728,0xff8060d0));
-        WindowManager.LayoutParams p=params(dp(208),-2,0);p.x=dp(9);p.y=dp(30);
-        TextView heading=label("◆  BRAWL PRACTICE",0xffc7afff,13);heading.setTypeface(null,Typeface.BOLD);panel.addView(heading);
-        LinearLayout body=new LinearLayout(this);body.setOrientation(1);panel.addView(body);
-        heading.setOnClickListener(v->body.setVisibility(body.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(12),dp(8),dp(12),dp(9));panel.setBackground(bg(0xf015131c,0xff4e4265));
+        WindowManager.LayoutParams p=params(dp(218),-2,0);p.x=dp(9);p.y=dp(22);
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading=label("PRACTICE",0xffe7dfff,13);heading.setTypeface(null,Typeface.BOLD);head.addView(heading,new LinearLayout.LayoutParams(0,dp(26),1));
+        TextView expand=label("＋",0xffb69bfa,18);expand.setGravity(Gravity.CENTER);head.addView(expand,new LinearLayout.LayoutParams(dp(30),dp(26)));panel.addView(head);
+        telemetry=label("Capture —  •  Analysis —  •  Ping —",0xffc5b5e8,10);telemetry.setGravity(Gravity.CENTER_VERTICAL);telemetry.setPadding(dp(7),dp(6),dp(7),dp(6));telemetry.setBackground(bg(0xff25202f,0xff393047));panel.addView(telemetry);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(1);body.setPadding(0,dp(6),0,0);panel.addView(body);
+        View.OnClickListener toggle=v->{boolean open=body.getVisibility()!=View.VISIBLE;body.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"−":"＋");};heading.setOnClickListener(toggle);expand.setOnClickListener(toggle);
         status=label("Очікування кадрів…",0xffaaa2bb,10);body.addView(status);
-        Switch outline=new Switch(this);outline.setText("Контури");outline.setTextColor(Color.WHITE);outline.setChecked(true);body.addView(outline);outline.setOnCheckedChangeListener((v,on)->{outlines=on;guide.invalidate();});
-        Switch pred=new Switch(this);pred.setText("Маркер прогнозу");pred.setTextColor(Color.WHITE);pred.setChecked(true);body.addView(pred);pred.setOnCheckedChangeListener((v,on)->{prediction=on;guide.invalidate();});
-        TextView speed=label("Швидкість: 0.60 екрана/с",Color.WHITE,11);body.addView(speed);SeekBar seek=new SeekBar(this);seek.setMax(190);seek.setProgress(50);body.addView(seek);seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int x,boolean user){projectileSpeed=(10+x)/100f;speed.setText(String.format(java.util.Locale.US,"Швидкість: %.2f екрана/с",projectileSpeed));}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
-        TextView lag=label("Модельна затримка: 80 мс",Color.WHITE,11);body.addView(lag);SeekBar latency=new SeekBar(this);latency.setMax(250);latency.setProgress(80);body.addView(latency);latency.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int x,boolean user){delay=x/1000f;lag.setText("Модельна затримка: "+x+" мс");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
-        Button stop=new Button(this);stop.setText("Зупинити");body.addView(stop);stop.setOnClickListener(v->stopSelf());
+        Switch outline=new Switch(this);outline.setText("Контури (наближені)");outline.setTextSize(12);outline.setTextColor(Color.WHITE);outline.setChecked(true);outline.setThumbTintList(tint(0xffc3a8ff,0xff77727f));outline.setTrackTintList(tint(0xff7052ad,0xff3b3546));body.addView(outline);outline.setOnCheckedChangeListener((v,on)->{outlines=on;guide.invalidate();});
+        Switch pred=new Switch(this);pred.setText("Маркер випередження");pred.setTextSize(12);pred.setTextColor(Color.WHITE);pred.setChecked(true);pred.setThumbTintList(tint(0xffc3a8ff,0xff77727f));pred.setTrackTintList(tint(0xff7052ad,0xff3b3546));body.addView(pred);pred.setOnCheckedChangeListener((v,on)->{prediction=on;guide.invalidate();});
+        TextView speed=label("Швидкість: 0.60 екрана/с",0xffd4cbdf,10);body.addView(speed);SeekBar seek=new SeekBar(this);seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff916cde));seek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffb69bfa));seek.setMax(190);seek.setProgress(50);body.addView(seek);seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int x,boolean user){projectileSpeed=(10+x)/100f;speed.setText(String.format(java.util.Locale.US,"Швидкість: %.2f екрана/с",projectileSpeed));}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        TextView lag=label("Модельна затримка: 80 мс",0xffd4cbdf,10);body.addView(lag);SeekBar latency=new SeekBar(this);latency.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff916cde));latency.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffb69bfa));latency.setMax(250);latency.setProgress(80);body.addView(latency);latency.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int x,boolean user){delay=x/1000f;lag.setText("Модельна затримка: "+x+" мс");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        TextView info=label("Capture — кадри захоплення. Analysis — кадри аналізу. FPS і пінг самої гри недоступні.",0xff938b9e,9);body.addView(info);
+        TextView stop=label("ЗУПИНИТИ",0xffffc6d1,11);stop.setTypeface(null,Typeface.BOLD);stop.setGravity(Gravity.CENTER);stop.setBackground(bg(0xff34222c,0xff573543));LinearLayout.LayoutParams stopP=new LinearLayout.LayoutParams(-1,dp(34));stopP.topMargin=dp(7);body.addView(stop,stopP);stop.setOnClickListener(v->stopSelf());
         body.setVisibility(View.GONE);wm.addView(panel,p);
     }
     private void process(ImageReader r){
         try(Image im=r.acquireLatestImage()){
             if(im==null||!running)return;
-            long now=SystemClock.elapsedRealtime();if(now-lastFrame<65)return;lastFrame=now;
+            long now=SystemClock.elapsedRealtime();
+            if(statsStart==0)statsStart=now;
+            capturedFrames++;
+            if(now-statsStart>=1000){long elapsed=now-statsStart;captureFps=Math.round(capturedFrames*1000f/elapsed);analysisFps=Math.round(analyzedFrames*1000f/elapsed);capturedFrames=0;analyzedFrames=0;statsStart=now;main.post(()->{if(telemetry!=null&&running)telemetry.setText("Capture "+captureFps+"  •  Analysis "+analysisFps+"  •  Ping —");});}
+            if(now-lastFrame<65)return;lastFrame=now;analyzedFrames++;
             Image.Plane plane=im.getPlanes()[0];ByteBuffer b=plane.getBuffer();int row=plane.getRowStride(),stride=plane.getPixelStride();
             if(stride<3)return;
             for(int y=0;y<ch;y++)for(int x=0;x<cw;x++){int i=y*row+x*stride;if(i+2>=b.limit())return;pixels[y*cw+x]=0xff000000|((b.get(i)&255)<<16)|((b.get(i+1)&255)<<8)|(b.get(i+2)&255);}
             int panelW=Math.min(cw,Math.round(dp(225)*cw/(float)sw));int panelH=Math.min(ch,Math.round(dp(270)*ch/(float)sh));
             for(int y=0;y<panelH;y++)java.util.Arrays.fill(pixels,y*cw,y*cw+panelW,0);
-            List<Detector.Mark> marks=Detector.detect(pixels,cw,ch);
+            List<Detector.Mark> candidates=Detector.detect(pixels,cw,ch);
+            noisyFrame=candidates.size()>12;
+            final List<Detector.Mark> marks=noisyFrame?java.util.Collections.emptyList():candidates;
+            final boolean suppressed=noisyFrame;
             Detector.Mark self=null,target=null;double best=Double.POSITIVE_INFINITY;
             for(Detector.Mark m:marks)if(m.team()==3){double d=Math.hypot(m.x()-cw*.5,m.y()-ch*.5);if(d<best){best=d;self=m;}}
             if(best>cw*.23)self=null;
@@ -107,7 +123,7 @@ public class PracticeService extends Service {
                 }else {smoothVX=0;smoothVY=0;}
             }else{smoothVX=0;smoothVY=0;}
             previous=new ArrayList<>(marks);previousSelf=self;previousTime=now;
-            Snapshot snapshot=new Snapshot(marks,self,target,aim);main.post(()->{if(guide!=null&&running){guide.snapshot=snapshot;guide.invalidate();status.setText("Об'єктів: "+marks.size()+"  ·  "+(snapshot.aim()!=null?"прогноз":"немає прогнозу"));}});
+            Snapshot snapshot=new Snapshot(marks,self,target,aim);main.post(()->{if(guide!=null&&running){guide.snapshot=snapshot;guide.invalidate();status.setText(suppressed?"Ненадійний кадр — контури приховано":"Кандидатів: "+marks.size()+"  ·  "+(snapshot.aim()!=null?"маркер":"немає маркера"));}});
         }catch(Exception e){if(running)main.post(()->{if(status!=null)status.setText("Помилка кадру");});}
     }
     private final class GuideView extends View {

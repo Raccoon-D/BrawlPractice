@@ -1,7 +1,6 @@
 package ua.practice.brawl;
 import android.app.Activity;
 import android.content.Intent;
-import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -11,7 +10,6 @@ import android.view.Gravity;
 import android.widget.*;
 
 public class MainActivity extends Activity {
-    private static final int CAPTURE=12;
     private UpdateManager updater;
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private android.graphics.drawable.GradientDrawable shape(int fill,int border){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(12));d.setStroke(dp(1),border);return d;}
@@ -22,13 +20,13 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(0xff11101b);
         TextView title=text(root,"BRAWL / PRACTICE",22,0xffc5adff);title.setTypeface(null,Typeface.BOLD);
         text(root,"Експериментальний режим • лише дозволене тренування",11,0xffaaa2ba);
-        LinearLayout columns=new LinearLayout(this);columns.setOrientation(0);root.addView(columns);
+        LinearLayout columns=new LinearLayout(this);columns.setOrientation(1);root.addView(columns);
         LinearLayout left=new LinearLayout(this);left.setOrientation(1);left.setPadding(dp(10),dp(8),dp(10),dp(10));left.setBackground(shape(0xff1a1724,0xff383045));
         LinearLayout right=new LinearLayout(this);right.setOrientation(1);right.setPadding(dp(10),dp(8),dp(10),dp(10));right.setBackground(shape(0xff1a1724,0xff383045));
-        LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,-2,1);l.topMargin=dp(9);l.rightMargin=dp(6);columns.addView(left,l);LinearLayout.LayoutParams r=new LinearLayout.LayoutParams(0,-2,1);r.topMargin=dp(9);r.leftMargin=dp(6);columns.addView(right,r);
+        LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(12);columns.addView(left,l);LinearLayout.LayoutParams r=new LinearLayout.LayoutParams(-1,-2);r.topMargin=dp(12);columns.addView(right,r);
         text(left,"СЕСІЯ",12,0xffc5adff);
         Button grant=action(left,"Дозвіл на плаваюче меню",false);grant.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName()))));
-        Button start=action(left,"Активувати",true);start.setOnClickListener(v->{if(!Settings.canDrawOverlays(this)){Toast.makeText(this,"Спочатку дозволь оверлей",Toast.LENGTH_SHORT).show();return;}MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);startActivityForResult(manager.createScreenCaptureIntent(),CAPTURE);});
+        Button start=action(left,"Активувати",true);start.setOnClickListener(v->{if(!Settings.canDrawOverlays(this)){Toast.makeText(this,"Спочатку дозволь оверлей",Toast.LENGTH_SHORT).show();return;}startActivity(new Intent(this,CaptureActivity.class));});
         action(left,"Зупинити",false).setOnClickListener(v->stopService(new Intent(this,PracticeService.class)));
         TextView network=text(left,"Мережа: не перевірено",11,0xffb6a2df);
         Button net=action(left,"Перевірити мережу (GitHub)",false);
@@ -39,7 +37,7 @@ public class MainActivity extends Activity {
         TextView updateStatus=text(right,"Версія додатка",12,0xffc5adff);try{updateStatus.setText("Версія "+getPackageManager().getPackageInfo(getPackageName(),0).versionName);}catch(Exception ignored){}
         Button update=action(right,"Оновити",true);
         updater=new UpdateManager(this,updateStatus,update);update.setOnClickListener(v->updater.check());
-        action(right,"Доступ до оновлень",false).setOnClickListener(v->updater.credentials());
+        text(right,"Публічні оновлення • без токена",11,0xffaaa2ba);
         action(right,"Встановити завантажене",false).setOnClickListener(v->updater.install(new java.io.File(getCacheDir(),"update.apk")));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
     }
@@ -60,5 +58,4 @@ public class MainActivity extends Activity {
     }
     @Override protected void onStart(){super.onStart();if(updater!=null)updater.onForeground();}
     @Override protected void onStop(){if(updater!=null)updater.onBackground();super.onStop();}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==CAPTURE&&result==RESULT_OK&&data!=null){Intent i=new Intent(this,PracticeService.class);i.putExtra("result",result);i.putExtra("data",data);startForegroundService(i);moveTaskToBack(true);}}
 }

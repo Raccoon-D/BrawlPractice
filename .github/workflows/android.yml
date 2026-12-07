@@ -34,7 +34,7 @@ jobs:
           name: BrawlPractice-debug
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Signed release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
         env:
           SIGNING_STORE_B64: ${{ secrets.SIGNING_STORE_B64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -43,7 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          : "${SIGNING_STORE_B64:?Signing keystore secret required}"
+          if [ -z "$SIGNING_STORE_B64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "::warning::Release skipped: persistent signing secrets not configured"
+            exit 0
+          fi
           export SIGNING_STORE_FILE="$RUNNER_TEMP/brawl-release.jks"
           trap 'rm -f "$SIGNING_STORE_FILE"' EXIT
           printf '%s' "$SIGNING_STORE_B64" | base64 --decode > "$SIGNING_STORE_FILE"
@@ -53,4 +56,8 @@ jobs:
           code=$(sed -nE 's/.*versionCode ([0-9]+).*/\1/p' app/build.gradle)
           name=$(sed -nE "s/.*versionName '([^']+)'.*/\1/p" app/build.gradle)
           cp "$apk" "BrawlPractice-$code.apk"
-          gh release create "v$name" "BrawlPractice-$code.apk" --title "Brawl Practice $name" --notes "Signed APK for in-app updates"
+          if gh release view "v$name" >/dev/null 2>&1; then
+            echo "Release v$name already exists; no overwrite."
+          else
+            gh release create "v$name" "BrawlPractice-$code.apk" --title "Brawl Practice $name" --notes "Signed APK for in-app updates"
+          fi

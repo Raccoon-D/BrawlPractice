@@ -1,0 +1,55 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish signed APK to Releases (requires signing secrets)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: mkdir -p /tmp/practice-test && javac -d /tmp/practice-test app/src/main/java/ua/practice/brawl/Detector.java tests/DetectorTest.java && java -cp /tmp/practice-test ua.practice.brawl.DetectorTest
+      - run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BrawlPractice-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Signed release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          SIGNING_STORE_B64: ${{ secrets.SIGNING_STORE_B64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          : "${SIGNING_STORE_B64:?Signing keystore secret required}"
+          export SIGNING_STORE_FILE="$RUNNER_TEMP/brawl-release.jks"
+          trap 'rm -f "$SIGNING_STORE_FILE"' EXIT
+          printf '%s' "$SIGNING_STORE_B64" | base64 --decode > "$SIGNING_STORE_FILE"
+          gradle :app:assembleRelease --no-daemon
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          code=$(sed -nE 's/.*versionCode ([0-9]+).*/\1/p' app/build.gradle)
+          name=$(sed -nE "s/.*versionName '([^']+)'.*/\1/p" app/build.gradle)
+          cp "$apk" "BrawlPractice-$code.apk"
+          gh release create "v$name" "BrawlPractice-$code.apk" --title "Brawl Practice $name" --notes "Signed APK for in-app updates"

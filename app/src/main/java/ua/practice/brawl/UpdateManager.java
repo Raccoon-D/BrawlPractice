@@ -26,7 +26,11 @@ final class UpdateManager {
     private final Activity a;
     private final TextView status;
     private final Button button;
-    private boolean busy;
+    private boolean busy, foreground;
+    private AlertDialog updateDialog;
+    private long lastAutomaticCheck=-1;
+    void onForeground(){foreground=true;long now=SystemClock.elapsedRealtime();if(lastAutomaticCheck<0||now-lastAutomaticCheck>=10000){lastAutomaticCheck=now;check(true);}}
+    void onBackground(){foreground=false;if(updateDialog!=null){updateDialog.dismiss();updateDialog=null;}}
     UpdateManager(Activity a,TextView status,Button button){this.a=a;this.status=status;this.button=button;}
     private void ui(Runnable r){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed())r.run();});}
     private void say(String s){ui(()->status.setText(s));}
@@ -48,18 +52,27 @@ final class UpdateManager {
     }
     void credentials(){
         EditText input=new EditText(a);input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setHint("GitHub read-only token");
-        new AlertDialog.Builder(a).setTitle("Доступ до приватних оновлень").setMessage("Локально введи fine-grained токен тільки для BrawlPractice з Contents: Read. Не надсилай його в чат. Порожній токен підходить лише для публічних релізів.").setView(input).setPositiveButton("Зберегти",(d,w)->{try{save(input.getText().toString().trim());status.setText("Доступ збережено на цьому телефоні");}catch(Exception e){status.setText("Не вдалося зберегти доступ");}}).setNegativeButton("Скасувати",null).setNeutralButton("Видалити",(d,w)->{prefs().edit().clear().apply();status.setText("Доступ видалено");}).show();
+        new AlertDialog.Builder(a).setTitle("Доступ до приватних оновлень").setMessage("Локально введи fine-grained токен тільки для BrawlPractice з Contents: Read. Не надсилай його в чат. Порожній токен підходить лише для публічних релізів.").setView(input).setPositiveButton("Зберегти",(d,w)->{try{save(input.getText().toString().trim());status.setText("Доступ збережено на цьому телефоні");check();}catch(Exception e){status.setText("Не вдалося зберегти доступ");}}).setNegativeButton("Скасувати",null).setNeutralButton("Видалити",(d,w)->{prefs().edit().clear().apply();status.setText("Доступ видалено");}).show();
     }
-    void check(){
-        if(busy)return;busy=true;button.setEnabled(false);status.setText("Перевірка версії…");
+    void check(){check(false);}
+    private void check(boolean automatic){
+        if(busy||updateDialog!=null)return;busy=true;button.setEnabled(false);if(!automatic)status.setText("Перевірка версії…");
         new Thread(()->{try{
-            String t=token();if(t.isEmpty()){say("Додай токен лише для читання у розділі «Доступ до оновлень».");return;}try{read("https://api.github.com/repos/Raccoon-D/BrawlPractice",t);}catch(Exception e){say("Не вдалося підтвердити доступ до приватного репозиторію. Перевір токен і його права.");return;}PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
-            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){say("Доступ є, але опублікованого релізу поки немає.");return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
+            String t=token();if(t.isEmpty()){if(!automatic)say("Додай токен лише для читання у розділі «Доступ до оновлень».");return;}try{read("https://api.github.com/repos/Raccoon-D/BrawlPractice",t);}catch(Exception e){if(!automatic)say("Не вдалося підтвердити доступ до приватного репозиторію. Перевір токен і його права.");return;}PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
+            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){if(!automatic)say("Доступ є, але опублікованого релізу поки немає.");return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
             for(int i=0;i<assets.length();i++){JSONObject x=assets.getJSONObject(i);String n=x.optString("name");if(!n.matches("BrawlPractice-[0-9]+\\.apk"))continue;long v=Long.parseLong(n.substring(14,n.length()-4));if(v>newest){chosen=x;newest=v;}}
-            if(chosen==null){say("Новішої версії немає");return;}
+            if(chosen==null){if(!automatic)say("Новішої версії немає");return;}
             final JSONObject asset=chosen;final long code=newest;String tag=release.optString("tag_name","нова версія");
-            ui(()->new AlertDialog.Builder(a).setTitle("Доступне оновлення").setMessage(tag+" · "+(asset.optLong("size")/1024)+" КБ").setPositiveButton("Завантажити",(d,w)->download(asset,t,code)).setNegativeButton("Пізніше",null).show());
-        }catch(Exception e){say(error(e));}finally{ui(()->{busy=false;button.setEnabled(true);});}},"update-check").start();
+            ui(()->{
+                if(!foreground||updateDialog!=null)return;
+                status.setText("Доступна версія "+tag);
+                updateDialog=new AlertDialog.Builder(a).setTitle("Доступне оновлення").setMessage("Нова версія "+tag+"\nРозмір: "+(asset.optLong("size")/1024)+" КБ\nЗавантаження прямо в додатку.").setPositiveButton("Оновити",(d,w)->download(asset,t,code)).setNegativeButton("Пізніше",null).create();
+                updateDialog.setOnDismissListener(d->updateDialog=null);
+                updateDialog.show();
+                updateDialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xffb69bfa);
+                updateDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffb69bfa);
+            });
+        }catch(Exception e){if(!automatic)say(error(e));}finally{ui(()->{busy=false;button.setEnabled(true);});}},"update-check").start();
     }
     private static long version(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
     private static String error(Exception e){String s=e.getMessage();return "Оновлення: "+(s==null?"помилка":s);}

@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
         Button net=action(left,"Перевірити мережу (GitHub)",false);
         net.setOnClickListener(v->{net.setEnabled(false);network.setText("Перевірка…");new Thread(()->{String result;try{java.net.InetAddress address=java.net.InetAddress.getByName("api.github.com");long begin=android.os.SystemClock.elapsedRealtime();try(java.net.Socket socket=new java.net.Socket()){socket.connect(new java.net.InetSocketAddress(address,443),3000);}result="TCP до GitHub: "+(android.os.SystemClock.elapsedRealtime()-begin)+" мс";}catch(Exception e){result="Мережа: немає відповіді";}final String value=result;runOnUiThread(()->{if(!isDestroyed()){network.setText(value);net.setEnabled(true);}});},"network-test").start();});
         text(left,"Це не пінг сервера гри.",10,0xff938b9e);
+        action(left,"Локальний тест графіки",false).setOnClickListener(v->showPreview());
         text(right,"ОНОВЛЕННЯ",12,0xffc5adff);
         TextView updateStatus=text(right,"Версія додатка",12,0xffc5adff);try{updateStatus.setText("Версія "+getPackageManager().getPackageInfo(getPackageName(),0).versionName);}catch(Exception ignored){}
         Button update=action(right,"Оновити",true);
@@ -41,6 +42,21 @@ public class MainActivity extends Activity {
         action(right,"Доступ до оновлень",false).setOnClickListener(v->updater.credentials());
         action(right,"Встановити завантажене",false).setOnClickListener(v->updater.install(new java.io.File(getCacheDir(),"update.apk")));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
+    }
+    private void showPreview(){
+        LinearLayout body=new LinearLayout(this);body.setOrientation(1);
+        PreviewView preview=new PreviewView(this);
+        int height=Math.max(dp(100),getResources().getDisplayMetrics().heightPixels/2);
+        body.addView(preview,new LinearLayout.LayoutParams(-1,height));
+        LinearLayout toggles=new LinearLayout(this);toggles.setOrientation(0);
+        Switch contour=new Switch(this);contour.setText("Контур");contour.setChecked(true);
+        Switch route=new Switch(this);route.setText("Лінія");route.setChecked(true);
+        toggles.addView(contour,new LinearLayout.LayoutParams(0,-2,1));
+        toggles.addView(route,new LinearLayout.LayoutParams(0,-2,1));
+        contour.setOnCheckedChangeListener((b,on)->preview.setContours(on));
+        route.setOnCheckedChangeListener((b,on)->preview.setRoute(on));
+        body.addView(toggles);
+        new android.app.AlertDialog.Builder(this).setTitle("Локальний тест • без захоплення екрана").setView(body).setPositiveButton("Закрити",null).show();
     }
     @Override protected void onStart(){super.onStart();if(updater!=null)updater.onForeground();}
     @Override protected void onStop(){if(updater!=null)updater.onBackground();super.onStop();}

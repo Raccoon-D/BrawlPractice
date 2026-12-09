@@ -18,30 +18,33 @@ final class Detector {
         return 0;
     }
     static List<Mark> detect(int[] pixels,int w,int h) {
-        List<Blob> blobs=new ArrayList<>();
+        List<Blob> blobs=new ArrayList<>(), active=new ArrayList<>();
+        if(pixels==null||w<=0||h<=0||(long)w*h>pixels.length)return new ArrayList<>();
         int min=Math.max(8,w/85), max=Math.max(min+1,w/9);
-        for(int y=h/7;y<h*4/5;y++) {
-            int x=w/10;
-            while(x<w*9/10) {
+        final int x0=w*12/100,x1=w*88/100,y0=h/5,y1=h*4/5;
+        for(int y=y0;y<y1;y++) {
+            for(int i=active.size()-1;i>=0;i--)if(y-active.get(i).bottom>2)active.remove(i);
+            int x=x0;
+            while(x<x1) {
                 int t=team(pixels[y*w+x]);
                 int l=x++;
                 if(t==0) continue;
-                while(x<w*9/10 && team(pixels[y*w+x])==t) x++;
+                while(x<x1 && team(pixels[y*w+x])==t) x++;
                 int r=x-1, n=x-l;
-                if(n<min||n>max) continue;
+                if(n<min||n>max||l==x0||x==x1) continue;
                 Blob match=null;
-                for(int i=blobs.size()-1;i>=0;i--) {
-                    Blob b=blobs.get(i);
+                for(int i=active.size()-1;i>=0;i--) {
+                    Blob b=active.get(i);
                     if(b.team==t && y-b.bottom<=2 && y-b.bottom>0 && Math.min(r,b.right)-Math.max(l,b.left)>n*0.60 && Math.abs((l+r)-(b.left+b.right))<max/2) { match=b;break; }
                 }
-                if(match==null) blobs.add(new Blob(l,r,y,t));
+                if(match==null){Blob b=new Blob(l,r,y,t);blobs.add(b);active.add(b);}
                 else {match.left=Math.min(match.left,l);match.right=Math.max(match.right,r);match.bottom=y;match.rows++;}
             }
         }
         List<Mark> out=new ArrayList<>();
         for(Blob b:blobs) {
             int bw=b.right-b.left+1,bh=b.bottom-b.top+1;
-            if(b.rows<2 || bh>Math.max(4,w/85) || bw<bh*3) continue;
+            if(b.rows<2 || bh>Math.max(4,w/85) || bw<bh*4 || b.top==y0 || b.bottom==y1-1) continue;
             out.add(new Mark((b.left+b.right)*.5f,b.bottom+Math.max(w*.015f,bw*.55f),bw,b.team));
         }
         return out;

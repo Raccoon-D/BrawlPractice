@@ -16,7 +16,15 @@ public class DetectorTest {
         int[] many=new int[w*h];
         for(int j=0;j<3;j++)for(int i=0;i<6;i++)for(int y=80+j*45;y<83+j*45;y++)for(int x=90+i*75;x<110+i*75;x++)many[y*w+x]=0xffee3333;
         if(Detector.detect(many,w,h).size()!=18)throw new AssertionError("many candidates");
+        int[] noise=new int[w*h];
+        for(int y=20;y<23;y++)for(int x=200;x<230;x++)noise[y*w+x]=0xffee3333;
+        for(int y=100;y<103;y++)for(int x=20;x<50;x++)noise[y*w+x]=0xffee3333;
+        for(int y=100;y<130;y++)for(int x=300;x<310;x++)noise[y*w+x]=0xffee3333;
+        for(int y=170;y<180;y++)for(int x=350;x<380;x++)noise[y*w+x]=0xffee3333;
+        for(int y=140;y<143;y++)for(int x=200;x<230;x++)noise[y*w+x]=0xffee3333;
+        if(Detector.detect(noise,w,h).size()!=1)throw new AssertionError("ROI and horizontal shape");
+        if(!Detector.detect(new int[0],w,h).isEmpty())throw new AssertionError("invalid frame");
         if(Detector.intercept(0,0,0,8,0,20,10,0)!=null)throw new AssertionError("unreachable");
-        System.out.println("PASS: synthetic bars, 18 candidates, dynamic flight time, horizon, bounds, unreachable target");
+        System.out.println("PASS: ROI, horizontal shape, 18 candidates, dynamic flight time, horizon, bounds, unreachable target");
     }
 }

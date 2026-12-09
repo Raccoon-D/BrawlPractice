@@ -40,7 +40,7 @@ public class PracticeService extends Service {
     private float smoothVX,smoothVY;
     private int[] pixels;
     private static final int NOTIFY=11;
-    private static final long MIN_ANALYSIS_INTERVAL_MS=40;
+    private static final long MIN_ANALYSIS_INTERVAL_MS=33;
     private static final int NOISY_PREDICTION_LIMIT=30;
     record Snapshot(List<Detector.Mark> marks, Detector.Mark self, Detector.Mark target, Detector.Aim aim) {}
     @Override public IBinder onBind(Intent i){return null;}
@@ -101,13 +101,14 @@ public class PracticeService extends Service {
             if(statsStart==0)statsStart=now;
             capturedFrames++;
             if(now-statsStart>=1000){long elapsed=now-statsStart;captureFps=Math.round(capturedFrames*1000f/elapsed);analysisFps=Math.round(analyzedFrames*1000f/elapsed);capturedFrames=0;analyzedFrames=0;statsStart=now;main.post(()->{if(telemetry!=null&&running)telemetry.setText("Capture "+captureFps+"  •  Analysis "+analysisFps+"  •  Ping —");});}
-            if(now-lastFrame<MIN_ANALYSIS_INTERVAL_MS)return;lastFrame=now;analyzedFrames++;
+            if(now-lastFrame<MIN_ANALYSIS_INTERVAL_MS)return;lastFrame=now;
             Image.Plane plane=im.getPlanes()[0];ByteBuffer b=plane.getBuffer();int row=plane.getRowStride(),stride=plane.getPixelStride();
             if(stride<3)return;
             for(int y=0;y<ch;y++)for(int x=0;x<cw;x++){int i=y*row+x*stride;if(i+2>=b.limit())return;pixels[y*cw+x]=0xff000000|((b.get(i)&255)<<16)|((b.get(i+1)&255)<<8)|(b.get(i+2)&255);}
             int panelW=Math.min(cw,Math.round(dp(225)*cw/(float)sw));int panelH=Math.min(ch,Math.round(dp(270)*ch/(float)sh));
             for(int y=0;y<panelH;y++)java.util.Arrays.fill(pixels,y*cw,y*cw+panelW,0);
             List<Detector.Mark> candidates=Detector.detect(pixels,cw,ch);
+            analyzedFrames++;
             noisyFrame=candidates.size()>NOISY_PREDICTION_LIMIT;
             final List<Detector.Mark> marks=candidates;
             final boolean suppressed=noisyFrame;
@@ -116,16 +117,23 @@ public class PracticeService extends Service {
             if(best>cw*.23)self=null;
             if(self!=null){best=Double.POSITIVE_INFINITY;for(Detector.Mark m:marks)if(m.team()==1){double d=Math.hypot(m.x()-self.x(),m.y()-self.y());if(d<best){best=d;target=m;}}}
             Detector.Aim aim=null;
+            String reason=suppressed?"забагато кандидатів":self==null?"свого персонажа не знайдено":target==null?"ціль не знайдено":"очікування стабільних координат";
             if(!suppressed&&target!=null&&previousSelf!=null){
                 float dt=(now-previousTime)/1000f;Detector.Mark old=null;double near=cw*.09;
                 for(Detector.Mark m:previous)if(m.team()==1){double d=Math.hypot((target.x()-self.x())-(m.x()-previousSelf.x()),(target.y()-self.y())-(m.y()-previousSelf.y()));if(d<near){near=d;old=m;}}
                 if(old!=null&&dt>.025f&&dt<.35f){
                     float vx=((target.x()-self.x())-(old.x()-previousSelf.x()))/dt,vy=((target.y()-self.y())-(old.y()-previousSelf.y()))/dt;
-                    if(Math.hypot(vx,vy)<cw*.9){smoothVX=.55f*vx+.45f*smoothVX;smoothVY=.55f*vy+.45f*smoothVY;aim=Detector.visibleAim(Detector.intercept(self.x(),self.y(),target.x(),target.y(),smoothVX,smoothVY,projectileSpeed*cw,delay),cw,ch);}
+                    if(Math.hypot(vx,vy)<cw*.9){
+                        smoothVX=.55f*vx+.45f*smoothVX;smoothVY=.55f*vy+.45f*smoothVY;
+                        aim=Detector.visibleAim(Detector.intercept(self.x(),self.y(),target.x(),target.y(),smoothVX,smoothVY,projectileSpeed*cw,delay),cw,ch);
+                        reason=aim==null?"немає прогнозу в межах моделі":"маркер і лінія";
+                    }else{smoothVX=0;smoothVY=0;reason="нестабільний рух";}
                 }else {smoothVX=0;smoothVY=0;}
             }else{smoothVX=0;smoothVY=0;}
             previous=suppressed?java.util.Collections.emptyList():new ArrayList<>(marks);previousSelf=suppressed?null:self;previousTime=now;
-            Snapshot snapshot=new Snapshot(marks,self,target,aim);main.post(()->{if(guide!=null&&running){guide.snapshot=snapshot;guide.invalidate();status.setText(suppressed?"Багато кандидатів: "+marks.size()+" · прогноз призупинено":"Кандидатів: "+marks.size()+"  ·  "+(snapshot.aim()!=null?"маркер":"немає маркера"));}});
+            Snapshot snapshot=new Snapshot(marks,self,target,aim);
+            final String diagnostic="Кандидатів: "+marks.size()+" · "+reason;
+            main.post(()->{if(guide!=null&&running){guide.snapshot=snapshot;guide.invalidate();status.setText(diagnostic);}});
         }catch(Exception e){if(running)main.post(()->{if(status!=null)status.setText("Помилка кадру");});}
     }
     private final class GuideView extends View {
@@ -137,7 +145,14 @@ public class PracticeService extends Service {
                 float x=s.aim().x()*sx,y=s.aim().y()*sy;
                 if(Float.isFinite(x)&&Float.isFinite(y)&&x>=0&&y>=0&&x<getWidth()&&y<getHeight()){
                     c.save();c.clipRect(0,0,getWidth(),getHeight());
-                    paint.setColor(0xffd0ff9c);paint.setStrokeWidth(dp(2));
+                    if(s.self()!=null){
+                        float ox=s.self().x()*sx,oy=s.self().y()*sy;
+                        if(Float.isFinite(ox)&&Float.isFinite(oy)&&ox>=0&&oy>=0&&ox<getWidth()&&oy<getHeight()){
+                            paint.setColor(0xff241620);paint.setStrokeWidth(dp(4));c.drawLine(ox,oy,x,y,paint);
+                            paint.setColor(0xffff536c);paint.setStrokeWidth(dp(2));c.drawLine(ox,oy,x,y,paint);
+                        }
+                    }
+                    paint.setColor(0xffff536c);paint.setStrokeWidth(dp(2));
                     float r=dp(9);
                     c.drawCircle(x,y,r,paint);
                     c.drawLine(x-r*1.5f,y,x-r*.5f,y,paint);c.drawLine(x+r*.5f,y,x+r*1.5f,y,paint);

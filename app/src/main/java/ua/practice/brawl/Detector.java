@@ -5,6 +5,7 @@ import java.util.List;
 final class Detector {
     record Mark(float x, float y, float width, int team) {}
     record Aim(float x, float y, float seconds) {}
+    private static final float MAX_PREDICTION_SECONDS = 0.50f;
     private static final class Blob {
         int left, right, top, bottom, team, rows;
         Blob(int l, int r, int y, int t) { left=l; right=r; top=bottom=y; team=t; rows=1; }
@@ -45,6 +46,11 @@ final class Detector {
         }
         return out;
     }
+    static Aim visibleAim(Aim aim,int width,int height) {
+        if(aim==null||width<=0||height<=0||!Float.isFinite(aim.x())||!Float.isFinite(aim.y()))return null;
+        // Never turn an off-screen solution into a misleading edge marker.
+        return aim.x()>=0&&aim.x()<width&&aim.y()>=0&&aim.y()<height?aim:null;
+    }
     static Aim intercept(float sx,float sy,float tx,float ty,float vx,float vy,float speed,float delay) {
         if(speed<=0||delay<0) return null;
         double dx=tx+vx*delay-sx, dy=ty+vy*delay-sy;
@@ -52,7 +58,11 @@ final class Detector {
         double t;
         if(Math.abs(a)<1e-8) {if(Math.abs(b)<1e-8)return null;t=-c/b;}
         else {double d=b*b-4*a*c;if(d<0)return null;double r1=(-b-Math.sqrt(d))/(2*a),r2=(-b+Math.sqrt(d))/(2*a);t=r1>0&&r2>0?Math.min(r1,r2):Math.max(r1,r2);}
-        if(!(t>0)||t+delay>1.5||!Double.isFinite(t)) return null;
-        return new Aim((float)(tx+vx*(t+delay)),(float)(ty+vy*(t+delay)),(float)(t+delay));
+        if(!(t>0)||!Double.isFinite(t)) return null;
+        double total=t+delay;
+        if(total>MAX_PREDICTION_SECONDS) return null;
+        float x=(float)(tx+vx*total), y=(float)(ty+vy*total);
+        if(!Float.isFinite(x)||!Float.isFinite(y))return null;
+        return new Aim(x,y,(float)total);
     }
 }

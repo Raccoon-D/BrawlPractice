@@ -57,6 +57,66 @@ public class MainActivity extends Activity {
         body.addView(toggles);
         new android.app.AlertDialog.Builder(this).setTitle("Локальний тест • без захоплення екрана").setView(body).setPositiveButton("Закрити",null).show();
     }
+    /** Custom game-inspired determinate progress dialog, owned by the foreground Activity. */
+    static final class UpdateProgress {
+        private final Activity a;
+        private final Runnable close;
+        private android.app.Dialog dialog;
+        private TextView title, percent;
+        private ProgressBar bar;
+        UpdateProgress(Activity a,Runnable close){this.a=a;this.close=close;}
+        private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
+        private android.graphics.drawable.GradientDrawable bg(int fill,int stroke,int radius){
+            android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
+            d.setColor(fill);d.setStroke(dp(2),stroke);d.setCornerRadius(dp(radius));return d;
+        }
+        private TextView label(String value,int size,int color){
+            TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER);
+            t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
+        }
+        void show(String state,int value){
+            if(a.isFinishing()||a.isDestroyed())return;
+            if(dialog==null){
+                dialog=new android.app.Dialog(a);
+                dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+                LinearLayout content=new LinearLayout(a);content.setOrientation(1);content.setGravity(Gravity.CENTER);content.setPadding(dp(22),dp(24),dp(22),dp(20));
+                content.setBackground(bg(0xff151b37,0xff5678ed,20));
+                TextView brand=label("BRAWL / PRACTICE",12,0xff9db9ff);content.addView(brand);
+                title=label("Загрузка обновления...",20,0xfff6f7ff);
+                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.topMargin=dp(12);content.addView(title,tp);
+                android.widget.FrameLayout ring=new android.widget.FrameLayout(a);
+                LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(134),dp(134));rp.topMargin=dp(22);rp.bottomMargin=dp(16);content.addView(ring,rp);
+                bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
+                bar.setMax(100);bar.setIndeterminate(false);bar.setProgressDrawable(new RingDrawable(dp(9)));
+                ring.addView(bar,new android.widget.FrameLayout.LayoutParams(-1,-1));
+                percent=label("0%",28,0xffffffff);ring.addView(percent,new android.widget.FrameLayout.LayoutParams(-1,-1));
+                TextView note=label("Проверка и установка через Android",12,0xffaab6d8);content.addView(note);
+                Button hide=new Button(a);hide.setText("Свернуть");hide.setAllCaps(false);hide.setTextColor(0xffdce7ff);hide.setBackground(bg(0xff26365e,0xff4861a0,12));
+                LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,dp(44));hp.topMargin=dp(20);content.addView(hide,hp);
+                hide.setOnClickListener(v->close.run());
+                dialog.setContentView(content);dialog.setCancelable(false);dialog.show();
+                android.view.Window window=dialog.getWindow();
+                if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));window.setLayout(Math.min(dp(340),a.getResources().getDisplayMetrics().widthPixels-dp(32)),-2);}
+            }
+            title.setText(state);percent.setText(value+"%");bar.setProgress(value);
+        }
+        void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
+        private static final class RingDrawable extends android.graphics.drawable.Drawable {
+            final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final float stroke;
+            RingDrawable(float stroke){this.stroke=stroke;}
+            @Override public void draw(android.graphics.Canvas c){
+                android.graphics.RectF r=new android.graphics.RectF(getBounds());r.inset(stroke,stroke);
+                p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(stroke);p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                p.setColor(0xff35466e);c.drawOval(r,p);p.setColor(0xffffd54f);
+                c.drawArc(r,-90,360f*getLevel()/10000f,false,p);
+            }
+            @Override protected boolean onLevelChange(int level){invalidateSelf();return true;}
+            @Override public void setAlpha(int alpha){p.setAlpha(alpha);invalidateSelf();}
+            @Override public void setColorFilter(android.graphics.ColorFilter f){p.setColorFilter(f);invalidateSelf();}
+            @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        }
+    }
     @Override protected void onStart(){super.onStart();if(updater!=null)updater.onForeground();}
     @Override protected void onStop(){if(updater!=null)updater.onBackground();super.onStop();}
 }

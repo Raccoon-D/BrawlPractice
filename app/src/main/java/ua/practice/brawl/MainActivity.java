@@ -38,7 +38,8 @@ public class MainActivity extends Activity {
         Button update=action(right,"Обновить приложение",true);
         updater=new UpdateManager(this,updateStatus,update);update.setOnClickListener(v->updater.check());
         text(right,"Публічні оновлення • без токена",11,0xffaaa2ba);
-        action(right,"Встановити завантажене",false).setOnClickListener(v->updater.install(new java.io.File(getCacheDir(),"update.apk")));
+        action(right,"Установить скачанное",false).setOnClickListener(v->updater.installDownloaded());
+        title.setOnLongClickListener(v->{updater.check();return true;});
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
     }
     private void showPreview(){

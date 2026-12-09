@@ -1,7 +1,3 @@
-# Model-free test build
+# ML Kit test build
 
-v0.12.0 runs without model weights. YoloDetector is an explicit empty-list mock; the app uses the color candidate detector instead. The color detector is heuristic, not AI, and its line is a direct visualization, not a validated prediction.
-
-The actual ONNX implementation is preserved in Git history at commit 2a77829dfcedc8326f86d835f0a49d7e06dd8d8d. When a compatible trained model is available, restore the runtime dependency and implementation. The assets directory is retained and ONNX files are configured as uncompressed assets.
-
-Use only in permitted game testing.
+v0.17.0 uses the Google ML Kit generic object detector. No user-provided ONNX file is needed. ML Kit may require first-use model initialization/download. STREAM_MODE, multiple object detection (up to five), no classification. It does not identify game characters or teams. Center exclusion and size filtering are geometric heuristics only. The line indicates the nearest noncentral detected object, not a validated shot prediction. Real FPS depends on hardware. The older color/intercept implementation remains in repository history and is no longer used by the service.

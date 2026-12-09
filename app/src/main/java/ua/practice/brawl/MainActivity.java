@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         action(left,"Локальний тест графіки",false).setOnClickListener(v->showPreview());
         text(right,"ОНОВЛЕННЯ",12,0xffc5adff);
         TextView updateStatus=text(right,"Версія додатка",12,0xffc5adff);try{updateStatus.setText("Версія "+getPackageManager().getPackageInfo(getPackageName(),0).versionName);}catch(Exception ignored){}
-        Button update=action(right,"Оновити",true);
+        Button update=action(right,"Обновить приложение",true);
         updater=new UpdateManager(this,updateStatus,update);update.setOnClickListener(v->updater.check());
         text(right,"Публічні оновлення • без токена",11,0xffaaa2ba);
         action(right,"Встановити завантажене",false).setOnClickListener(v->updater.install(new java.io.File(getCacheDir(),"update.apk")));

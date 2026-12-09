@@ -27,14 +27,15 @@ final class UpdateManager {
     UpdateManager(Activity a,TextView status,Button button){this.a=a;this.status=status;this.button=button;}
     private void ui(Runnable r){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed())r.run();});}
     private void say(String s){ui(()->status.setText(s));}
+    private void checkMessage(String s,boolean automatic){ui(()->{status.setText(s);if(!automatic&&foreground)Toast.makeText(a,s,Toast.LENGTH_SHORT).show();});}
     void check(){check(false);}
     private void check(boolean automatic){
         if(busy||updateDialog!=null)return;busy=true;button.setEnabled(false);if(!automatic)status.setText("Перевірка версії…");
         new Thread(()->{try{
             String t="";PackageInfo current=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
-            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){say("Підписаного релізу поки немає.");return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;
-            for(int i=0;i<assets.length();i++){JSONObject x=assets.getJSONObject(i);String n=x.optString("name");if(!n.matches("BrawlPractice-[0-9]+\\.apk"))continue;long v=Long.parseLong(n.substring(14,n.length()-4));if(v>newest){chosen=x;newest=v;}}
-            if(chosen==null){say("Встановлена актуальна версія: "+current.versionName);return;}
+            long installed=version(current);JSONObject release;try{release=new JSONObject(read(API,t));}catch(IOException e){if(e.getMessage()!=null&&e.getMessage().contains("404")){checkMessage("Подписанный релиз пока не опубликован",automatic);return;}throw e;}JSONArray assets=release.getJSONArray("assets");JSONObject chosen=null;long newest=installed;boolean hasApk=false;
+            for(int i=0;i<assets.length();i++){JSONObject x=assets.getJSONObject(i);String n=x.optString("name");if(!n.matches("BrawlPractice-[0-9]+\\.apk"))continue;long v=Long.parseLong(n.substring(14,n.length()-4));if(x.optLong("size",0)<=0||x.optLong("size",0)>LIMIT||x.optLong("id",0)<=0)continue;hasApk=true;if(v>newest){chosen=x;newest=v;}}
+            if(chosen==null){checkMessage(hasApk?"У вас последняя версия":"В релизе нет подходящего APK",automatic);return;}
             final JSONObject asset=chosen;final long code=newest;String tag=release.optString("tag_name","нова версія");
             ui(()->{
                 if(!foreground||updateDialog!=null)return;
@@ -45,7 +46,7 @@ final class UpdateManager {
                 updateDialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(0xffb69bfa);
                 updateDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffb69bfa);
             });
-        }catch(Exception e){say(error(e));}finally{ui(()->{busy=false;button.setEnabled(true);});}},"update-check").start();
+        }catch(Exception e){checkMessage(error(e),automatic);}finally{ui(()->{busy=false;button.setEnabled(true);});}},"update-check").start();
     }
     private static long version(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
     private static String error(Exception e){String s=e.getMessage();return "Оновлення: "+(s==null?"помилка":s);}

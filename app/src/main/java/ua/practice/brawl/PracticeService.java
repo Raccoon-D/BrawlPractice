@@ -38,7 +38,7 @@ public class PracticeService extends Service {
     private int[] pixels;
     private static final int NOTIFY=11;
     private static final long MIN_ANALYSIS_INTERVAL_MS=33;
-    record Snapshot(List<YoloDetector.Detection> marks) {}
+    record Snapshot(List<YoloDetector.Detection> marks, List<Detector.Mark> colorMarks) {}
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent intent,int flags,int id){
         if(running)return START_NOT_STICKY;
@@ -65,7 +65,7 @@ public class PracticeService extends Service {
                 try{
                     yolo=new YoloDetector(this);
                     if(!running)return;
-                    main.post(()->{if(running&&status!=null)status.setText("YOLOv8 готовий");});
+                    main.post(()->{if(running&&status!=null)status.setText("Тест: колір · YOLO Mock");});
                     reader.setOnImageAvailableListener(r->process(r),background);
                 }catch(Exception|LinkageError e){
                     android.util.Log.e("PracticeCapture","Model initialization failed",e);
@@ -92,9 +92,9 @@ public class PracticeService extends Service {
         telemetry=label("Capture —  •  Analysis —  •  Ping —",0xffc5b5e8,10);telemetry.setGravity(Gravity.CENTER_VERTICAL);telemetry.setPadding(dp(7),dp(6),dp(7),dp(6));telemetry.setBackground(bg(0xff25202f,0xff393047));panel.addView(telemetry);
         LinearLayout body=new LinearLayout(this);body.setOrientation(1);body.setPadding(0,dp(6),0,0);panel.addView(body);
         View.OnClickListener toggle=v->{boolean open=body.getVisibility()!=View.VISIBLE;body.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"−":"＋");};heading.setOnClickListener(toggle);expand.setOnClickListener(toggle);
-        status=label("Завантаження YOLOv8…",0xffaaa2bb,10);body.addView(status);
-        Switch outline=new Switch(this);outline.setText("Рамки YOLO (>50%)");outline.setTextSize(12);outline.setTextColor(Color.WHITE);outline.setChecked(true);outline.setThumbTintList(tint(0xffc3a8ff,0xff77727f));outline.setTrackTintList(tint(0xff7052ad,0xff3b3546));body.addView(outline);outline.setOnCheckedChangeListener((v,on)->{outlines=on;guide.invalidate();});
-        Switch pred=new Switch(this);pred.setText("Лінія до ворога (без прогнозу)");pred.setTextSize(12);pred.setTextColor(Color.WHITE);pred.setChecked(true);pred.setThumbTintList(tint(0xffc3a8ff,0xff77727f));pred.setTrackTintList(tint(0xff7052ad,0xff3b3546));body.addView(pred);pred.setOnCheckedChangeListener((v,on)->{prediction=on;guide.invalidate();});
+        status=label("Запуск тестового детектора…",0xffaaa2bb,10);body.addView(status);
+        Switch outline=new Switch(this);outline.setText("Рамки (колір, приблизно)");outline.setTextSize(12);outline.setTextColor(Color.WHITE);outline.setChecked(true);outline.setThumbTintList(tint(0xffc3a8ff,0xff77727f));outline.setTrackTintList(tint(0xff7052ad,0xff3b3546));body.addView(outline);outline.setOnCheckedChangeListener((v,on)->{outlines=on;guide.invalidate();});
+        Switch pred=new Switch(this);pred.setText("Лінія і точка (тест)");pred.setTextSize(12);pred.setTextColor(Color.WHITE);pred.setChecked(true);pred.setThumbTintList(tint(0xffc3a8ff,0xff77727f));pred.setTrackTintList(tint(0xff7052ad,0xff3b3546));body.addView(pred);pred.setOnCheckedChangeListener((v,on)->{prediction=on;guide.invalidate();});
         TextView info=label("Capture — кадри захоплення. Analysis — кадри аналізу. FPS і пінг самої гри недоступні.",0xff938b9e,9);body.addView(info);
         TextView stop=label("ЗУПИНИТИ",0xffffc6d1,11);stop.setTypeface(null,Typeface.BOLD);stop.setGravity(Gravity.CENTER);stop.setBackground(bg(0xff34222c,0xff573543));LinearLayout.LayoutParams stopP=new LinearLayout.LayoutParams(-1,dp(34));stopP.topMargin=dp(7);body.addView(stop,stopP);stop.setOnClickListener(v->stopSelf());
         body.setVisibility(View.GONE);wm.addView(panel,p);
@@ -109,7 +109,7 @@ public class PracticeService extends Service {
                 if(now-statsStart>=1000){
                     long elapsed=now-statsStart;captureFps=Math.round(capturedFrames*1000f/elapsed);analysisFps=Math.round(analyzedFrames*1000f/elapsed);
                     capturedFrames=0;analyzedFrames=0;statsStart=now;
-                    main.post(()->{if(telemetry!=null&&running)telemetry.setText("Capture "+captureFps+"  •  YOLO "+analysisFps+"  •  Ping —");});
+                    main.post(()->{if(telemetry!=null&&running)telemetry.setText("Capture "+captureFps+"  •  Analysis "+analysisFps+"  •  Ping —");});
                 }
                 if(now-lastFrame<MIN_ANALYSIS_INTERVAL_MS)return;lastFrame=now;
                 Image.Plane plane=im.getPlanes()[0];ByteBuffer b=plane.getBuffer();int row=plane.getRowStride(),stride=plane.getPixelStride();
@@ -118,9 +118,10 @@ public class PracticeService extends Service {
             }
             long begin=SystemClock.elapsedRealtime();
             List<YoloDetector.Detection> marks=yolo.detect(pixels,cw,ch);
+            List<Detector.Mark> colorMarks=marks.isEmpty()?Detector.detect(pixels,cw,ch):java.util.Collections.emptyList();
             analyzedFrames++;
-            final String diagnostic="YOLO: "+marks.size()+" · "+(SystemClock.elapsedRealtime()-begin)+" мс"+(yolo.hasEnemyLabel()?"":" · немає класу enemy");
-            Snapshot snapshot=new Snapshot(marks);
+            final String diagnostic="COLORS · "+colorMarks.size()+" кандидатів · "+(SystemClock.elapsedRealtime()-begin)+" мс";
+            Snapshot snapshot=new Snapshot(marks,colorMarks);
             main.post(()->{if(guide!=null&&running){guide.snapshot=snapshot;guide.invalidate();status.setText(diagnostic);}});
         }catch(Exception e){
             android.util.Log.e("PracticeCapture","Inference failed",e);
@@ -150,11 +151,27 @@ public class PracticeService extends Service {
                     if(dist<best){best=dist;closest=m;}
                 }
             }
-            if(prediction&&closest!=null){
-                float x=(closest.x()+closest.width()/2)*sx,y=(closest.y()+closest.height()/2)*sy;
+            float targetX=Float.NaN,targetY=Float.NaN;
+            if(closest!=null){
+                targetX=(closest.x()+closest.width()/2)*sx;targetY=(closest.y()+closest.height()/2)*sy;
+            }
+            for(Detector.Mark m:s.colorMarks()){
+                float x=m.x()*sx,y=m.y()*sy;
+                if(!Float.isFinite(x)||!Float.isFinite(y)||x<0||x>=getWidth()||y<0||y>=getHeight())continue;
+                if(outlines&&m.team()!=3){
+                    float radius=Math.max(dp(8),m.width()*sx*.5f);
+                    paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(m.team()==1?0xffff9ca9:0xffb4d8ff);
+                    c.drawRoundRect(x-radius,y-radius,x+radius,y+radius,radius*.25f,radius*.25f,paint);
+                }
+                if(closest==null&&m.team()==1){
+                    double dist=Math.hypot(x-getWidth()/2f,y-getHeight()/2f);
+                    if(dist<best){best=dist;targetX=x;targetY=y;}
+                }
+            }
+            if(prediction&&Float.isFinite(targetX)&&Float.isFinite(targetY)){
                 paint.setColor(0xffff536c);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));
-                c.drawLine(getWidth()/2f,getHeight()/2f,x,y,paint);c.drawCircle(x,y,dp(8),paint);
-                paint.setStyle(Paint.Style.FILL);c.drawCircle(x,y,dp(2),paint);
+                c.drawLine(getWidth()/2f,getHeight()/2f,targetX,targetY,paint);c.drawCircle(targetX,targetY,dp(8),paint);
+                paint.setStyle(Paint.Style.FILL);c.drawCircle(targetX,targetY,dp(3),paint);
             }
         }
     }

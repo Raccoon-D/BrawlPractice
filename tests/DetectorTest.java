@@ -23,6 +23,13 @@ public class DetectorTest {
         for(int y=170;y<180;y++)for(int x=350;x<380;x++)noise[y*w+x]=0xffee3333;
         for(int y=140;y<143;y++)for(int x=200;x<230;x++)noise[y*w+x]=0xffee3333;
         if(Detector.detect(noise,w,h).size()!=1)throw new AssertionError("ROI and horizontal shape");
+        int[] irregular=new int[w*h];
+        for(int x=180;x<210;x++)irregular[120*w+x]=0xffee3333;
+        for(int x=187;x<210;x++)irregular[121*w+x]=0xffee3333;
+        if(!Detector.detect(irregular,w,h).isEmpty())throw new AssertionError("inconsistent run width");
+        int[] broken=new int[w*h];
+        for(int y:new int[]{150,152})for(int x=280;x<310;x++)broken[y*w+x]=0xffee3333;
+        if(!Detector.detect(broken,w,h).isEmpty())throw new AssertionError("non-contiguous rows");
         if(!Detector.detect(new int[0],w,h).isEmpty())throw new AssertionError("invalid frame");
         if(Detector.intercept(0,0,0,8,0,20,10,0)!=null)throw new AssertionError("unreachable");
         System.out.println("PASS: ROI, horizontal shape, 18 candidates, dynamic flight time, horizon, bounds, unreachable target");

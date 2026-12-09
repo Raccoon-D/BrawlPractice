@@ -7,8 +7,8 @@ final class Detector {
     record Aim(float x, float y, float seconds) {}
     private static final float MAX_PREDICTION_SECONDS = 0.50f;
     private static final class Blob {
-        int left, right, top, bottom, team, rows;
-        Blob(int l, int r, int y, int t) { left=l; right=r; top=bottom=y; team=t; rows=1; }
+        int left, right, top, bottom, team, rows, area, minRun, maxRun;
+        Blob(int l, int r, int y, int t) { left=l; right=r; top=bottom=y; team=t; rows=1; area=minRun=maxRun=r-l+1; }
     }
     private static int team(int c) {
         int r=(c>>16)&255, g=(c>>8)&255, b=c&255;
@@ -38,13 +38,14 @@ final class Detector {
                     if(b.team==t && y-b.bottom<=2 && y-b.bottom>0 && Math.min(r,b.right)-Math.max(l,b.left)>n*0.60 && Math.abs((l+r)-(b.left+b.right))<max/2) { match=b;break; }
                 }
                 if(match==null){Blob b=new Blob(l,r,y,t);blobs.add(b);active.add(b);}
-                else {match.left=Math.min(match.left,l);match.right=Math.max(match.right,r);match.bottom=y;match.rows++;}
+                else {match.left=Math.min(match.left,l);match.right=Math.max(match.right,r);match.bottom=y;match.rows++;match.area+=n;match.minRun=Math.min(match.minRun,n);match.maxRun=Math.max(match.maxRun,n);}
             }
         }
         List<Mark> out=new ArrayList<>();
         for(Blob b:blobs) {
             int bw=b.right-b.left+1,bh=b.bottom-b.top+1;
             if(b.rows<2 || bh>Math.max(4,w/85) || bw<bh*4 || b.top==y0 || b.bottom==y1-1) continue;
+            if(b.area<.80f*bw*bh || b.minRun<.80f*b.maxRun || b.rows!=bh)continue;
             out.add(new Mark((b.left+b.right)*.5f,b.bottom+Math.max(w*.015f,bw*.55f),bw,b.team));
         }
         return out;

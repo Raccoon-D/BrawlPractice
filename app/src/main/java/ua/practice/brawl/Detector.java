@@ -50,15 +50,57 @@ final class Detector {
         }
         return out;
     }
+    record Motion(Aim aim, String state) {}
+    /** Coordinates and speed are in capture pixels and seconds, not game-world units. */
+    static final class MotionTracker {
+        private Mark previous;
+        private long previousNanos;
+        private float vx,vy;
+        private boolean velocityKnown;
+        private void resetVelocity(){vx=vy=0;velocityKnown=false;}
+        Motion update(List<Mark> marks,int w,int h,long timeNanos,float speed,float delay){
+            float sx=w*.5f,sy=h*.5f;
+            Mark nearest=null;
+            double best=Double.POSITIVE_INFINITY;
+            for(Mark m:marks){
+                if(m.team()!=1||!Float.isFinite(m.x())||!Float.isFinite(m.y())
+                    ||m.x()<0||m.x()>=w||m.y()<0||m.y()>=h)continue;
+                double dist=Math.hypot(m.x()-sx,m.y()-sy);
+                if(dist<best){best=dist;nearest=m;}
+            }
+            if(nearest==null){previous=null;resetVelocity();return new Motion(null,"немає кандидата");}
+            double dt=(timeNanos-previousNanos)/1e9;
+            Mark old=previous;
+            previous=nearest;previousNanos=timeNanos;
+            if(old==null||dt<.015||dt>.25||old.width()<=0
+                ||nearest.width()/old.width()<.65f||nearest.width()/old.width()>1.55f
+                ||Math.hypot(nearest.x()-old.x(),nearest.y()-old.y())>w*.75*dt+2){
+                resetVelocity();return new Motion(null,"очікування стабільного руху");
+            }
+            float dx=nearest.x()-old.x(),dy=nearest.y()-old.y();
+            if(Math.hypot(dx,dy)<=.75){vx=vy=0;velocityKnown=true;}
+            else{
+                float rawX=(float)(dx/dt),rawY=(float)(dy/dt);
+                vx=velocityKnown?.65f*rawX+.35f*vx:rawX;
+                vy=velocityKnown?.65f*rawY+.35f*vy:rawY;
+                velocityKnown=true;
+            }
+            Aim aim=visibleAim(intercept(sx,sy,nearest.x(),nearest.y(),vx,vy,speed,delay),w,h);
+            if(aim==null)return new Motion(null,"поза межами моделі");
+            return new Motion(aim,vx==0&&vy==0?"статичний кандидат":"випередження "+Math.round(aim.seconds()*1000)+" мс");
+        }
+    }
     static Aim visibleAim(Aim aim,int width,int height) {
         if(aim==null||width<=0||height<=0||!Float.isFinite(aim.x())||!Float.isFinite(aim.y()))return null;
         // Never turn an off-screen solution into a misleading edge marker.
         return aim.x()>=0&&aim.x()<width&&aim.y()>=0&&aim.y()<height?aim:null;
     }
     static Aim intercept(float sx,float sy,float tx,float ty,float vx,float vy,float speed,float delay) {
-        if(speed<=0||delay<0) return null;
+        if(!Float.isFinite(sx)||!Float.isFinite(sy)||!Float.isFinite(tx)||!Float.isFinite(ty)||!Float.isFinite(vx)||!Float.isFinite(vy)||!Float.isFinite(speed)||!Float.isFinite(delay)||speed<=0||delay<0)return null;
+        // A stationary object has no spatial lead, regardless of the flight horizon.
+        if(vx==0&&vy==0){double duration=Math.hypot((double)tx-sx,(double)ty-sy)/speed+delay;return duration<=Float.MAX_VALUE?new Aim(tx,ty,(float)duration):null;}
         double dx=tx+vx*delay-sx, dy=ty+vy*delay-sy;
-        double a=vx*vx+vy*vy-speed*speed,b=2*(dx*vx+dy*vy),c=dx*dx+dy*dy;
+        double a=(double)vx*vx+(double)vy*vy-(double)speed*speed,b=2*(dx*vx+dy*vy),c=dx*dx+dy*dy;
         double t;
         if(Math.abs(a)<1e-8) {if(Math.abs(b)<1e-8)return null;t=-c/b;}
         else {double d=b*b-4*a*c;if(d<0)return null;double r1=(-b-Math.sqrt(d))/(2*a),r2=(-b+Math.sqrt(d))/(2*a);t=r1>0&&r2>0?Math.min(r1,r2):Math.max(r1,r2);}

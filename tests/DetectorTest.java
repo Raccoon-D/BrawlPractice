@@ -32,6 +32,17 @@ public class DetectorTest {
         if(!Detector.detect(broken,w,h).isEmpty())throw new AssertionError("non-contiguous rows");
         if(!Detector.detect(new int[0],w,h).isEmpty())throw new AssertionError("invalid frame");
         if(Detector.intercept(0,0,0,8,0,20,10,0)!=null)throw new AssertionError("unreachable");
-        System.out.println("PASS: ROI, horizontal shape, 18 candidates, dynamic flight time, horizon, bounds, unreachable target");
+        Detector.MotionTracker tracker=new Detector.MotionTracker();
+        Detector.Mark first=new Detector.Mark(380,160,20,1);
+        Detector.Mark second=new Detector.Mark(384,160,20,1);
+        if(tracker.update(java.util.List.of(first),640,320,1000000000L,400,.08f).aim()!=null)throw new AssertionError("initial sample");
+        Detector.Aim moving=tracker.update(java.util.List.of(second),640,320,1040000000L,400,.08f).aim();
+        if(moving==null||moving.x()<=384||Math.abs(moving.x()-416)>.02f)throw new AssertionError("moving lead");
+        Detector.Aim still=tracker.update(java.util.List.of(second),640,320,1080000000L,400,.08f).aim();
+        if(still==null||still.x()!=384||still.y()!=160)throw new AssertionError("stationary direct");
+        if(tracker.update(java.util.List.of(),640,320,1120000000L,400,.08f).aim()!=null)throw new AssertionError("lost target");
+        if(tracker.update(java.util.List.of(first),640,320,1160000000L,400,.08f).aim()!=null)throw new AssertionError("reacquisition");
+        if(Detector.intercept(0,0,100,0,0,0,10,0).x()!=100)throw new AssertionError("stationary outside moving horizon");
+        System.out.println("PASS: color detector, motion tracking, stationary and moving lead, horizon, bounds");
     }
 }

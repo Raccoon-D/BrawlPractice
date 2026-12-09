@@ -28,6 +28,7 @@ jobs:
         with:
           gradle-version: '8.7'
       - run: mkdir -p /tmp/practice-test && javac -d /tmp/practice-test app/src/main/java/ua/practice/brawl/Detector.java tests/DetectorTest.java && java -cp /tmp/practice-test ua.practice.brawl.DetectorTest
+      - run: javac -d /tmp/practice-test app/src/main/java/ua/practice/brawl/YoloPostprocess.java tests/YoloPostprocessTest.java && java -cp /tmp/practice-test ua.practice.brawl.YoloPostprocessTest
       - run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:

@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'ua.practice.brawl'
     compileSdk 34
-    defaultConfig { applicationId 'ua.practice.brawl'; minSdk 26; targetSdk 34; versionCode 10; versionName '0.10.0' }
+    defaultConfig { applicationId 'ua.practice.brawl'; minSdk 26; targetSdk 34; versionCode 11; versionName '0.11.0' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     signingConfigs {
         release {
@@ -16,4 +16,7 @@ android {
     }
     buildTypes { release { signingConfig signingConfigs.release } }
 }
-dependencies { implementation 'androidx.core:core:1.13.1' }
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.18.0'
+}

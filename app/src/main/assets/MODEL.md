@@ -1,0 +1,3 @@
+# YOLO model contract
+
+Add your own trained `brawl_yolov8.onnx` to this directory. No model is supplied. The app uses ONNX Runtime Android 1.18.0 and expects YOLOv8 Detect, FP32, input [1,3,640,640], raw output [1,4+classes,8400] (or transpose), without embedded NMS. The model should have metadata `names` containing class labels, including `enemy` if the game scene has that class. Without that label the app draws detected boxes but no enemy line. This is a direct center-to-object visualization, not a motion forecast. Inference speed is device/model dependent. Use only in permitted game testing.

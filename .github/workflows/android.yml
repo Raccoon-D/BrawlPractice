@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, 'brawlpractice/**']
   workflow_dispatch:
     inputs:
       publish:
@@ -27,6 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - name: Check PC server syntax
+        run: python3 -m py_compile desktop/server.py
       - run: mkdir -p /tmp/practice-test && javac -d /tmp/practice-test app/src/main/java/ua/practice/brawl/Detector.java tests/DetectorTest.java && java -cp /tmp/practice-test ua.practice.brawl.DetectorTest
       - run: javac -d /tmp/practice-test app/src/main/java/ua/practice/brawl/YoloPostprocess.java tests/YoloPostprocessTest.java && java -cp /tmp/practice-test ua.practice.brawl.YoloPostprocessTest
       - run: gradle :app:assembleDebug --no-daemon
@@ -35,7 +37,7 @@ jobs:
           name: BrawlPractice-debug
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Signed release
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish)
         env:
           BRAWL_SIGNING: ${{ secrets.BRAWL_SIGNING }}
           SIGNING_STORE_B64: ${{ secrets.SIGNING_STORE_B64 }}

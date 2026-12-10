@@ -4,3 +4,11 @@ build/
 local.properties
 *.jks
 *.keystore
+desktop/.venv/
+desktop/jobs/
+desktop/results/
+desktop/*.pt
+desktop/mobileclip*.ts
+desktop/ultralytics_cache/
+__pycache__/
+*.py[cod]

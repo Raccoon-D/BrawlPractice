@@ -1,3 +1,5 @@
-# ML Kit test build
+# Desktop AI
 
-v0.17.0 uses the Google ML Kit generic object detector. No user-provided ONNX file is needed. ML Kit may require first-use model initialization/download. STREAM_MODE, multiple object detection (up to five), no classification. It does not identify game characters or teams. Center exclusion and size filtering are geometric heuristics only. The line indicates the nearest noncentral detected object, not a validated shot prediction. Real FPS depends on hardware. The older color/intercept implementation remains in repository history and is no longer used by the service.
+Frame recognition runs on the PC GPU. The Android app streams a user-selected training video over a USB ADB reverse connection and does not run a detector or decode video frames.
+
+The desktop tool uses a YOLOE instance-segmentation checkpoint with text prompts by default. Predictions are experimental and may miss characters or include false positives. A custom segmentation checkpoint can be selected with the BRAWLPRACTICE_MODEL environment variable. Model weights and source recordings are kept on the PC and are not committed to this repository.

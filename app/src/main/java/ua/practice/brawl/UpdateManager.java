@@ -33,16 +33,13 @@ final class UpdateManager {
     private final DownloadManager dm;
     private final SharedPreferences prefs;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private boolean foreground,busy,receiverRegistered,progressHidden;
-    private MainActivity.UpdateProgress progress;
+    private boolean foreground,busy,receiverRegistered;
     private final BroadcastReceiver completion=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             long id=intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID,-1);
             if(DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())&&id!=-1&&id==downloadId()&&foreground)pollDownload(false);
         }
     };
-    private long lastAutomaticCheck=-1;
-    private AlertDialog updateDialog;
     private final Runnable poll=()->pollDownload(false);
     UpdateManager(Activity a,TextView status,Button button){
         this.a=a;this.status=status;this.button=button;
@@ -50,19 +47,16 @@ final class UpdateManager {
         prefs=a.getSharedPreferences("apk_updates",Context.MODE_PRIVATE);
     }
     void onForeground(){
-        foreground=true;progressHidden=false;
+        foreground=true;
         if(!receiverRegistered){
             try{ContextCompat.registerReceiver(a,completion,new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),ContextCompat.RECEIVER_EXPORTED);receiverRegistered=true;}
             catch(RuntimeException e){android.util.Log.w("BrawlUpdates","Receiver unavailable; using polling",e);}
         }
-        if(downloadId()!=-1){pollDownload(false);return;}
-        long now=SystemClock.elapsedRealtime();
-        if(lastAutomaticCheck<0||now-lastAutomaticCheck>=10000){lastAutomaticCheck=now;check(true);}
+        if(downloadId()!=-1)pollDownload(false);
     }
     void onBackground(){
-        foreground=false;handler.removeCallbacks(poll);hideProgress();
+        foreground=false;handler.removeCallbacks(poll);
         if(receiverRegistered){a.unregisterReceiver(completion);receiverRegistered=false;}
-        if(updateDialog!=null){updateDialog.dismiss();updateDialog=null;}
     }
     private void ui(Runnable r){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed())r.run();});}
     private void message(String s,boolean toast){
@@ -72,31 +66,27 @@ final class UpdateManager {
     private long downloadId(){return prefs.getLong("id",-1);}
     private File apkFile()throws IOException{
         File dir=new File(a.getCacheDir(),"updates");
-        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Кэш недоступен");
+        if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Кеш недоступний");
         return new File(dir,APK_NAME);
     }
     private void showProgress(String title,int percent){
         status.setText(title+" "+percent+"%");
-        if(!foreground||progressHidden)return;
-        if(progress==null)progress=new MainActivity.UpdateProgress(a,()->{progressHidden=true;hideProgress();});
-        progress.show(title,percent);
     }
-    private void hideProgress(){if(progress!=null){progress.dismiss();progress=null;}}
     private boolean wantsInstall(){return prefs.getBoolean("auto_install",false);}
     private long installedVersion()throws Exception{return version(a.getPackageManager().getPackageInfo(a.getPackageName(),0));}
     private static long version(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
     private static String error(Exception e){return "Обновление: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage());}
-    void check(){progressHidden=false;check(false);}
+    void check(){check(false);}
     private void check(boolean automatic){
-        if(busy||updateDialog!=null)return;
+        if(busy)return;
         if(downloadId()!=-1){pollDownload(!automatic);return;}
-        setBusy(true);status.setText("Проверка GitHub Releases…");
+        setBusy(true);status.setText("Перевірка GitHub Releases…");
         new Thread(()->{
             try{
                 long installed=installedVersion();
                 JSONObject release;
                 try{release=new JSONObject(readRelease());}
-                catch(IOException e){if("HTTP 404".equals(e.getMessage())){message("Подписанный релиз пока не опубликован",!automatic);return;}throw e;}
+                catch(IOException e){if("HTTP 404".equals(e.getMessage())){message("Підписаний реліз ще не опубліковано",!automatic);return;}throw e;}
                 JSONArray assets=release.getJSONArray("assets");
                 JSONObject selected=null;long newest=installed;boolean hasApk=false;
                 for(int i=0;i<assets.length();i++){
@@ -108,18 +98,12 @@ final class UpdateManager {
                     if(size<=0||size>LIMIT||!validDownloadUrl(asset.optString("browser_download_url")))continue;
                     hasApk=true;if(code>newest){selected=asset;newest=code;}
                 }
-                if(selected==null){message(hasApk?"У вас последняя версия":"В релизе нет подходящего APK",!automatic);return;}
+                if(selected==null){message(hasApk?"У вас остання версія":"У релізі немає сумісного APK",!automatic);return;}
                 final JSONObject asset=selected;final long code=newest;
-                final String tag=release.optString("tag_name","новая версия");
                 ui(()->{
                     setBusy(false);
-                    if(!foreground||updateDialog!=null)return;
-                    status.setText("Доступно обновление "+tag);
-                    updateDialog=new AlertDialog.Builder(a).setTitle("Доступно обновление")
-                        .setMessage("Версия "+tag+"\nРазмер: "+asset.optLong("size")/1024+" КБ")
-                        .setPositiveButton("Скачать",(d,w)->enqueue(asset,code))
-                        .setNegativeButton("Позже",null).create();
-                    updateDialog.setOnDismissListener(d->updateDialog=null);updateDialog.show();
+                    status.setText("Знайдено версію "+release.optString("tag_name","оновлення")+" · починаю завантаження");
+                    enqueue(asset,code);
                 });
             }catch(Exception e){message(error(e),!automatic);}
             finally{ui(()->setBusy(false));}
@@ -179,7 +163,7 @@ final class UpdateManager {
             if(prefs.getBoolean("cached",false)){
                 if(!apkFile().isFile()){clearDownload();message("Кэш очищен. Скачайте обновление заново",true);return;}
                 if(userRequested||wantsInstall())verifyAndInstall(id);
-                else status.setText("APK скачан. Нажмите «Установить скачанное»");
+                else status.setText("APK завантажено. Натисни «Оновити застосунок» ще раз");
                 return;
             }
             if(dm==null)throw new IOException("Системный менеджер загрузок недоступен");
@@ -202,11 +186,7 @@ final class UpdateManager {
                 showProgress(state==DownloadManager.STATUS_PAUSED?"Загрузка приостановлена...":"Загрузка обновления...",percent);
             }
             if(foreground)handler.postDelayed(poll,800);
-        }catch(Exception e){hideProgress();message(error(e),true);}
-    }
-    void installDownloaded(){
-        if(downloadId()==-1){message("Сначала скачайте обновление",true);return;}
-        progressHidden=false;pollDownload(true);
+        }catch(Exception e){message(error(e),true);}
     }
     private void verifyAndInstall(long id){
         setBusy(true);showProgress("Проверка обновления...",100);
@@ -253,22 +233,21 @@ final class UpdateManager {
     private void openInstaller(File file){
         try{
             if(!a.getPackageManager().canRequestPackageInstalls()){
-                hideProgress();
-                new AlertDialog.Builder(a).setTitle("Установка обновления")
-                    .setMessage("Android требует разрешение на установку APK. Если устройство не разрешает установку, не обходите его ограничения. После разрешения нажмите «Установить скачанное».")
-                    .setPositiveButton("Настройки",(d,w)->{
+                new AlertDialog.Builder(a).setTitle("Встановлення оновлення")
+                    .setMessage("Android потребує дозвіл на встановлення APK. Після надання дозволу повернись і натисни «Оновити застосунок» ще раз.")
+                    .setPositiveButton("Налаштування",(d,w)->{
                         try{a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}
                         catch(Exception e){message(error(e),true);}
-                    }).setNegativeButton("Отмена",null).show();return;
+                    }).setNegativeButton("Скасувати",null).show();return;
             }
             Uri uri=FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);
             Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            a.startActivity(i);hideProgress();
-        }catch(Exception e){hideProgress();message(error(e),true);}
+            a.startActivity(i);
+        }catch(Exception e){message(error(e),true);}
     }
     private void clearDownload(){
-        handler.removeCallbacks(poll);long id=downloadId();prefs.edit().clear().commit();hideProgress();
+        handler.removeCallbacks(poll);long id=downloadId();prefs.edit().clear().commit();
         if(dm!=null&&id!=-1){try{dm.remove(id);}catch(Exception ignored){}}
         try{File f=apkFile();if(f.exists())f.delete();new File(f.getParentFile(),"update.apk.part").delete();}catch(Exception ignored){}
     }
